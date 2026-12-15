@@ -326,7 +326,7 @@ class GameView(
         // Oyna / devam et
         val playH = cardH * 0.8f
         val playRect = RectF(cx - areaW * 0.32f, y, cx + areaW * 0.32f, y + playH)
-        val label = if (game.hasGame) "Devam Et" else "Oyna"
+        val label = if (game.hasGame && !game.won) "Devam Et" else "Oyna"
         drawPill(canvas, playRect, label, playH * 0.38f, true)
         homeButtons.add(Btn(RectF(playRect)) { onPlayPressed() })
         y += playH * 1.5f
@@ -1160,6 +1160,7 @@ class GameView(
 
     private fun goLevels() {
         if (game.hasGame) region = game.level / Regions.LEVELS_PER_REGION
+        if (game.won) game.clear()
         screen = Screen.LEVELS
         selected = -1
         hintPair = null
@@ -1170,7 +1171,7 @@ class GameView(
 
     private fun onPlayPressed() {
         sounds?.play(Sounds.Fx.TAP)
-        if (game.hasGame) {
+        if (game.hasGame && !game.won) {
             region = game.level / Regions.LEVELS_PER_REGION
             enterPlay()
         } else {
