@@ -29,6 +29,9 @@ class Game {
     var usedHints = 0
     var usedShuffles = 0
     var elapsedMs = 0L
+    /** Günün Bulmacası ise o günün numarası (yoksa -1). */
+    var daily = -1
+        private set
 
     val hasGame get() = level >= 0 && pos.isNotEmpty()
     val remaining get() = alive.count { it }
@@ -36,8 +39,9 @@ class Game {
     val won get() = hasGame && remaining == 0
     val canUndo get() = history.isNotEmpty() && undosLeft > 0
 
-    fun start(level: Int) {
+    fun start(level: Int, dailyDay: Int = -1) {
         this.level = level
+        daily = dailyDay
         pos = Board.layout(level)
         val r = Rng(level * 31L + System.nanoTime() % 100000)
         val all = pos.indices.toList()
@@ -53,6 +57,7 @@ class Game {
 
     fun clear() {
         level = -1
+        daily = -1
         pos = emptyList()
     }
 
@@ -137,6 +142,7 @@ class Game {
             .putString("g_hist", history.joinToString(";") { "${it[0]},${it[1]}" })
             .putString("g_cnt", "$hintsLeft,$shufflesLeft,$undosLeft,$usedHints,$usedShuffles")
             .putLong("g_time", elapsedMs)
+            .putInt("g_daily", daily)
             .apply()
     }
 
@@ -162,6 +168,7 @@ class Game {
             val c = p.getString("g_cnt", "")!!.split(",").map { it.toInt() }
             hintsLeft = c[0]; shufflesLeft = c[1]; undosLeft = c[2]; usedHints = c[3]; usedShuffles = c[4]
             elapsedMs = p.getLong("g_time", 0L)
+            daily = p.getInt("g_daily", -1)
         } catch (e: Exception) {
             clear()
         }

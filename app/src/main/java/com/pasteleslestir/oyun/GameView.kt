@@ -33,7 +33,7 @@ class GameView(
     /** Geri tuşunun oyun tarafından karşılanıp karşılanmayacağı. */
     var onBackStateChanged: ((Boolean) -> Unit)? = null
 
-    private enum class Screen { HOME, LEVELS, PLAY }
+    private enum class Screen { HOME, LEVELS, PLAY, COLLECTION }
     private enum class Panel { NONE, THEMES, WIN, STUCK, INFO }
 
     private var screen = Screen.HOME
@@ -262,6 +262,7 @@ class GameView(
             Screen.HOME -> drawHome(canvas)
             Screen.LEVELS -> drawLevels(canvas)
             Screen.PLAY -> drawPlay(canvas)
+            Screen.COLLECTION -> drawCollection(canvas)
         }
         drawBanner(canvas)
         panelButtons.clear()
@@ -329,7 +330,34 @@ class GameView(
         val label = if (game.hasGame && !game.won) "Devam Et" else "Oyna"
         drawPill(canvas, playRect, label, playH * 0.38f, true)
         homeButtons.add(Btn(RectF(playRect)) { onPlayPressed() })
-        y += playH * 1.5f
+        y += playH * 1.35f
+        // Günün Bulmacası ve Koleksiyon
+        val smallH = cardH * 0.82f
+        val half = (cardW - margin) / 2f
+        val dRect = RectF(areaLeft + margin, y, areaLeft + margin + half, y + smallH)
+        val cRect = RectF(dRect.right + margin, y, areaLeft + margin + cardW, y + smallH)
+        val doneToday = profile.dailyDone == todayNumber()
+        drawCard(canvas, dRect.left, dRect.top, dRect.right, dRect.bottom, smallH * 0.26f)
+        drawCalendarIcon(canvas, dRect.left + smallH * 0.5f, dRect.centerY(), smallH * 0.24f, if (doneToday) Palette.textSoft else Palette.accent)
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.color = Palette.text
+        textPaint.textSize = fitText("Günün Bulmacası", half - smallH * 1.05f, smallH * 0.22f)
+        canvas.drawText("Günün Bulmacası", dRect.left + smallH * 0.92f, dRect.centerY() - smallH * 0.02f, textPaint)
+        textPaint.color = if (doneToday) Palette.textSoft else Palette.gold
+        textPaint.textSize = smallH * 0.18f
+        canvas.drawText(if (doneToday) "Bugün çözüldü ✓" else "+2 yıldız", dRect.left + smallH * 0.92f, dRect.centerY() + smallH * 0.25f, textPaint)
+        drawCard(canvas, cRect.left, cRect.top, cRect.right, cRect.bottom, smallH * 0.26f)
+        Art.draw(canvas, "nazar", cRect.left + smallH * 0.22f, cRect.centerY() - smallH * 0.28f, smallH * 0.56f, Palette.card, artPaint, artLine)
+        textPaint.color = Palette.text
+        textPaint.textSize = fitText("Koleksiyon", half - smallH * 1.05f, smallH * 0.22f)
+        canvas.drawText("Koleksiyon", cRect.left + smallH * 0.92f, cRect.centerY() - smallH * 0.02f, textPaint)
+        textPaint.color = Palette.textSoft
+        textPaint.textSize = smallH * 0.18f
+        canvas.drawText("${collectedCount()} / ${allSymbols.size} desen", cRect.left + smallH * 0.92f, cRect.centerY() + smallH * 0.25f, textPaint)
+        textPaint.textAlign = Paint.Align.CENTER
+        homeButtons.add(Btn(RectF(dRect)) { startDaily() })
+        homeButtons.add(Btn(RectF(cRect)) { openCollection() })
+        y += smallH + margin * 1.2f
 
         var lastPart = 0
         for ((i, r) in Regions.all.withIndex()) {
@@ -411,6 +439,85 @@ class GameView(
         textPaint.textAlign = Paint.Align.CENTER
     }
 
+    // ---------------- Koleksiyon ----------------
+
+    /** Tüm desenler (bölge sırasıyla, tekrarsız) ve ait oldukları bölge. */
+    private val allSymbols: List<Pair<String, Int>> by lazy {
+        val seen = HashSet<String>()
+        val out = ArrayList<Pair<String, Int>>()
+        for ((i, r) in Regions.all.withIndex()) for (n in r.symbols) if (seen.add(n)) out.add(n to i)
+        for (n in Regions.common) if (seen.add(n)) out.add(n to -1)
+        out
+    }
+
+    private fun symbolOpen(region: Int): Boolean =
+        if (region < 0) profile.levelStars.any { it > 0 } else profile.regionCollected(region)
+
+    private fun collectedCount(): Int = allSymbols.count { symbolOpen(it.second) }
+
+    private fun drawCollection(canvas: Canvas) {
+        val cx = areaLeft + areaW / 2f
+        canvas.save()
+        canvas.clipRect(areaLeft, barBottom, areaLeft + areaW, areaTop + areaH + paddingBottom)
+        canvas.translate(0f, -scrollY)
+        var y = barBottom + areaH * 0.01f
+        textPaint.color = Palette.textSoft
+        textPaint.textSize = areaW * 0.04f
+        canvas.drawText("Bir bölgenin ilk bölümünü bitirince desenleri buraya eklenir", cx, y + textPaint.textSize, textPaint)
+        y += textPaint.textSize * 2.4f
+        val cols = 5
+        val cell = (areaW - margin * 2f) / cols
+        val groups = ArrayList<Pair<String, List<Pair<String, Int>>>>()
+        for ((i, r) in Regions.all.withIndex()) groups.add(r.name to allSymbols.filter { it.second == i })
+        groups.add("Genel" to allSymbols.filter { it.second == -1 })
+        for ((title, list) in groups) {
+            if (list.isEmpty()) continue
+            val open = symbolOpen(list[0].second)
+            textPaint.textAlign = Paint.Align.LEFT
+            textPaint.color = if (open) Palette.text else Palette.textSoft
+            textPaint.textSize = areaW * 0.045f
+            canvas.drawText(title, areaLeft + margin, y + textPaint.textSize, textPaint)
+            textPaint.textAlign = Paint.Align.CENTER
+            y += textPaint.textSize * 1.6f
+            for ((k, it) in list.withIndex()) {
+                val l = areaLeft + margin + (k % cols) * cell
+                val t = y + (k / cols) * cell * 1.12f
+                drawCard(canvas, l + cell * 0.06f, t, l + cell * 0.94f, t + cell * 1.0f, cell * 0.16f)
+                val s = cell * 0.74f
+                if (open) Art.draw(canvas, it.first, l + (cell - s) / 2f, t + (cell - s) / 2f, s, Palette.card, artPaint, artLine)
+                else {
+                    Art.draw(canvas, it.first, l + (cell - s) / 2f, t + (cell - s) / 2f, s, Palette.card, artPaint, artLine, 28)
+                    drawLock(canvas, l + cell / 2f, t + cell * 0.55f, cell * 0.1f, Palette.textSoft)
+                }
+            }
+            y += ((list.size + cols - 1) / cols) * cell * 1.12f + margin * 0.6f
+        }
+        y += margin * 2f
+        canvas.restore()
+        maxScroll = maxOf(0f, y - (areaTop + areaH))
+        paint.color = Palette.background
+        canvas.drawRect(0f, 0f, width.toFloat(), barBottom, paint)
+        drawTopButtons(canvas, back = true)
+        textPaint.color = Palette.text
+        textPaint.textSize = btn * 0.42f
+        canvas.drawText("Koleksiyon", (leftBtn.right + soundRect.left) / 2f, leftBtn.centerY() + textPaint.textSize * 0.36f, textPaint)
+    }
+
+    private fun drawCalendarIcon(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+        paint.color = color
+        tmp.set(cx - r, cy - r * 0.8f, cx + r, cy + r)
+        canvas.drawRoundRect(tmp, r * 0.25f, r * 0.25f, paint)
+        paint.color = Palette.card
+        tmp.set(cx - r * 0.78f, cy - r * 0.3f, cx + r * 0.78f, cy + r * 0.8f)
+        canvas.drawRoundRect(tmp, r * 0.12f, r * 0.12f, paint)
+        paint.color = color
+        canvas.drawCircle(cx, cy + r * 0.25f, r * 0.22f, paint)
+        tmp.set(cx - r * 0.55f, cy - r * 1.05f, cx - r * 0.35f, cy - r * 0.55f)
+        canvas.drawRoundRect(tmp, r * 0.1f, r * 0.1f, paint)
+        tmp.set(cx + r * 0.35f, cy - r * 1.05f, cx + r * 0.55f, cy - r * 0.55f)
+        canvas.drawRoundRect(tmp, r * 0.1f, r * 0.1f, paint)
+    }
+
     // ---------------- Bölge seviyeleri ----------------
 
     private fun drawLevels(canvas: Canvas) {
@@ -487,9 +594,10 @@ class GameView(
         val r = Regions.regionOf(game.level)
         val k = game.level % Regions.LEVELS_PER_REGION
         val cx = (leftBtn.right + soundRect.left) / 2f
+        val title = if (game.daily >= 0) "Günün Bulmacası" else "${r.name} · ${k + 1}"
         textPaint.color = Palette.text
-        textPaint.textSize = fitText("${r.name} · ${k + 1}", soundRect.left - leftBtn.right - margin, btn * 0.42f)
-        canvas.drawText("${r.name} · ${k + 1}", cx, leftBtn.centerY() + textPaint.textSize * 0.36f, textPaint)
+        textPaint.textSize = fitText(title, soundRect.left - leftBtn.right - margin, btn * 0.42f)
+        canvas.drawText(title, cx, leftBtn.centerY() + textPaint.textSize * 0.36f, textPaint)
 
         // Bilgi satırı
         val iy = barBottom + areaH * 0.03f
@@ -861,7 +969,8 @@ class GameView(
         val r = Regions.regionOf(game.level)
         textPaint.color = Palette.textSoft
         textPaint.textSize = cw * 0.045f
-        canvas.drawText("${r.name} · ${game.level % Regions.LEVELS_PER_REGION + 1}. bölüm tamamlandı", cx, top + cw * 0.24f, textPaint)
+        val sub = if (game.daily >= 0) "Günün Bulmacası çözüldü" else "${r.name} · ${game.level % Regions.LEVELS_PER_REGION + 1}. bölüm tamamlandı"
+        canvas.drawText(sub, cx, top + cw * 0.24f, textPaint)
         val sr = cw * 0.09f
         for (q in 0 until 3) {
             val appear = ((winStarsT * 3.4f) - q).coerceIn(0f, 1f)
@@ -876,7 +985,7 @@ class GameView(
         val bh = cw * 0.13f
         val by = top + ch - bh * 1.35f
         val next = game.level + 1
-        val hasNext = next < Regions.totalLevels && profile.isLevelOpen(next)
+        val hasNext = game.daily < 0 && next < Regions.totalLevels && profile.isLevelOpen(next)
         if (hasNext) {
             pillButton(canvas, RectF(left + cw * 0.06f, by, cx - cw * 0.03f, by + bh), "Bölümler", cw * 0.05f, false) {
                 sounds?.play(Sounds.Fx.TAP); hidePanel(); goLevels()
@@ -886,7 +995,8 @@ class GameView(
             }
         } else {
             pillButton(canvas, RectF(cx - cw * 0.3f, by, cx + cw * 0.3f, by + bh), "Tamam", cw * 0.05f, true) {
-                sounds?.play(Sounds.Fx.TAP); hidePanel(); goLevels()
+                sounds?.play(Sounds.Fx.TAP); hidePanel()
+                if (game.daily >= 0) { game.clear(); goHome() } else goLevels()
             }
         }
     }
@@ -1109,7 +1219,8 @@ class GameView(
             return true
         }
         return when (screen) {
-            Screen.PLAY -> { goLevels(); true }
+            Screen.PLAY -> { if (game.daily >= 0) goHome() else goLevels(); true }
+            Screen.COLLECTION -> { goHome(); true }
             Screen.LEVELS -> { goHome(); true }
             Screen.HOME -> false
         }
@@ -1151,7 +1262,9 @@ class GameView(
     // =====================================================================
 
     private fun goHome() {
+        if (game.won) game.clear()
         screen = Screen.HOME
+        scrollY = 0f
         selected = -1
         onSave()
         updateBack()
@@ -1165,6 +1278,23 @@ class GameView(
         selected = -1
         hintPair = null
         onSave()
+        updateBack()
+        invalidate()
+    }
+
+    private fun startDaily() {
+        val day = todayNumber()
+        if (game.hasGame && !game.won && game.daily == day) { sounds?.play(Sounds.Fx.TAP); enterPlay(); return }
+        sounds?.play(Sounds.Fx.TAP)
+        game.start(dailyLevel(day, profile), day)
+        enterPlay()
+        if (profile.dailyDone == day) showBanner("Bugünkü yıldızı aldın, yine de oynayabilirsin")
+    }
+
+    private fun openCollection() {
+        sounds?.play(Sounds.Fx.TAP)
+        screen = Screen.COLLECTION
+        scrollY = 0f
         updateBack()
         invalidate()
     }
@@ -1271,7 +1401,7 @@ class GameView(
     private fun afterMove() {
         if (game.won) {
             val s = game.starsEarned()
-            lastWin = profile.onWin(game.level, s)
+            lastWin = if (game.daily >= 0) Profile.Win(s, profile.onDailyWin(game.daily), false) else profile.onWin(game.level, s)
             onSave()
             postDelayed({
                 sounds?.play(Sounds.Fx.WIN)
@@ -1384,7 +1514,7 @@ class GameView(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (screen == Screen.HOME) {
+                if (screen == Screen.HOME || screen == Screen.COLLECTION) {
                     if (!dragging && abs(y - downY) > areaW * 0.02f) dragging = true
                     if (dragging) {
                         scrollY = (downScroll - (y - downY)).coerceIn(0f, maxScroll)
@@ -1397,7 +1527,8 @@ class GameView(
                 if (screen == Screen.PLAY || dragging) return true
                 if (hits(soundRect, x, y)) { performClick(); toggleSound(); return true }
                 if (hits(themeRect, x, y)) { performClick(); sounds?.play(Sounds.Fx.TAP); showPanel(Panel.THEMES); return true }
-                if (screen == Screen.LEVELS && hits(leftBtn, x, y)) { performClick(); sounds?.play(Sounds.Fx.TAP); goHome(); return true }
+                if ((screen == Screen.LEVELS || screen == Screen.COLLECTION) && hits(leftBtn, x, y)) { performClick(); sounds?.play(Sounds.Fx.TAP); goHome(); return true }
+                if (screen == Screen.COLLECTION) return true
                 val yy = if (screen == Screen.HOME) y + scrollY else y
                 if (screen == Screen.HOME && y < barBottom) return true
                 for (b in homeButtons) if (b.rect.contains(x, yy)) { performClick(); b.action(); invalidate(); return true }
@@ -1408,7 +1539,7 @@ class GameView(
     }
 
     private fun handlePlayTap(x: Float, y: Float) {
-        if (hits(leftBtn, x, y)) { performClick(); sounds?.play(Sounds.Fx.TAP); goLevels(); return }
+        if (hits(leftBtn, x, y)) { performClick(); sounds?.play(Sounds.Fx.TAP); if (game.daily >= 0) goHome() else goLevels(); return }
         if (hits(soundRect, x, y)) { performClick(); toggleSound(); return }
         if (hits(themeRect, x, y)) { performClick(); sounds?.play(Sounds.Fx.TAP); showPanel(Panel.THEMES); return }
         for (k in 0 until 3) {

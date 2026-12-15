@@ -16,6 +16,9 @@ class Profile(private val prefs: SharedPreferences?) {
     val levelStars = IntArray(Regions.totalLevels)
     /** Bilgi kartı gösterilmiş bölgeler. */
     val seenInfo = HashSet<String>()
+    /** En son çözülen Günün Bulmacası (gün numarası). */
+    var dailyDone = -1
+        private set
 
     init {
         load()
@@ -73,6 +76,18 @@ class Profile(private val prefs: SharedPreferences?) {
         return Win(s, earned, s > prev)
     }
 
+    /** Günün Bulmacası çözülünce: günde bir kez +2 yıldız. */
+    fun onDailyWin(day: Int): Int {
+        if (dailyDone == day) return 0
+        dailyDone = day
+        stars += 2
+        save()
+        return 2
+    }
+
+    /** Bölgenin desenleri koleksiyonda açık mı (bölgenin ilk bölümü çözüldüyse). */
+    fun regionCollected(r: Int): Boolean = levelStars[r * Regions.LEVELS_PER_REGION] > 0
+
     fun markInfoSeen(id: String) {
         seenInfo.add(id)
         save()
@@ -87,6 +102,7 @@ class Profile(private val prefs: SharedPreferences?) {
             .putBoolean("pr_sound", soundOn)
             .putString("pr_levels", levelStars.joinToString(""))
             .putString("pr_info", seenInfo.joinToString(","))
+            .putInt("pr_daily", dailyDone)
             .apply()
     }
 
@@ -100,8 +116,24 @@ class Profile(private val prefs: SharedPreferences?) {
         p.getString("pr_levels", null)?.forEachIndexed { i, c ->
             if (i < levelStars.size) levelStars[i] = (c - '0').coerceIn(0, 3)
         }
+        dailyDone = p.getInt("pr_daily", -1)
         p.getString("pr_info", null)?.split(",")?.filter { it.isNotBlank() }?.let { seenInfo.addAll(it) }
     }
+}
+
+/** Bugünün numarası (yerel saatle, 1970'ten beri gün). */
+fun todayNumber(): Int {
+    val now = System.currentTimeMillis()
+    val off = java.util.TimeZone.getDefault().getOffset(now)
+    return ((now + off) / 86_400_000L).toInt()
+}
+
+/** Günün Bulmacası için seviye: açık bölgelerden, orta-zor bir bölüm. */
+fun dailyLevel(day: Int, profile: Profile): Int {
+    val ready = Regions.all.indices.filter { Regions.all[it].ready && profile.isRegionOpen(it) }.ifEmpty { listOf(0) }
+    val r = ready[Math.floorMod(day * 7, ready.size)]
+    val k = 6 + Math.floorMod(day * 5, 8)
+    return r * Regions.LEVELS_PER_REGION + k
 }
 
 fun formatTime(ms: Long): String {
